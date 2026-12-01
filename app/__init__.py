@@ -81,8 +81,14 @@ def create_app() -> Flask:
     def init_db() -> None:
         from app import models
 
+        from app.migraciones import asegurar_relacion_entrenador
+
         db.create_all()
         click.echo("Tablas creadas o ya existentes: socios, entrenadores, planes, membresias, pagos y asistencias.")
+        if asegurar_relacion_entrenador(db.engine):
+            click.echo("Se agregó la relación membresias.entrenador_id -> entrenadores.id.")
+        else:
+            click.echo("La relación membresias -> entrenadores ya está aplicada.")
 
     @app.cli.command("configure-roles")
     def configure_roles() -> None:
