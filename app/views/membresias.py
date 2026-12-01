@@ -1,5 +1,6 @@
 from flask import flash, has_request_context, redirect, request
 from flask_appbuilder import action
+from flask_appbuilder.models.sqla.filters import FilterEqual
 from flask_appbuilder.models.sqla.interface import SQLAInterface
 from wtforms import DateField, Form
 from wtforms.validators import DataRequired, Optional, ValidationError
@@ -22,9 +23,11 @@ def validar_reglas_contratacion(form: Form, field: DateField) -> None:
     plan = getattr(form, "plan", None)
     if not socio or not socio.data or not plan or not plan.data:
         return
+    entrenador = getattr(form, "entrenador", None)
     candidato = Membresia(
         socio_id=socio.data.id,
         plan_id=plan.data.id,
+        entrenador_id=entrenador.data.id if entrenador is not None and entrenador.data else None,
         fecha_inicio=field.data,
         estado=getattr(getattr(form, "estado", None), "data", None) or "activa",
     )
@@ -42,14 +45,19 @@ class MembresiaModelView(SoftDeactivateModelView):
     estado_inactivo = "cancelada"
     can_delete = False
     exclude_route_methods = {"delete"}
-    list_columns = ["socio", "plan", "fecha_inicio", "fecha_fin", "precio_pactado", "estado", "vigencia"]
-    show_columns = ["socio", "plan", "fecha_inicio", "fecha_fin", "precio_pactado", "estado", "vigencia", "fecha_registro", "observaciones", "fecha_cancelacion", "motivo_cancelacion"]
-    add_columns = ["socio", "plan", "fecha_inicio", "observaciones"]
-    edit_columns = ["socio", "plan", "fecha_inicio", "observaciones", "estado"]
+    list_columns = ["socio", "plan", "entrenador", "fecha_inicio", "fecha_fin", "precio_pactado", "estado", "vigencia"]
+    show_columns = ["socio", "plan", "entrenador", "fecha_inicio", "fecha_fin", "precio_pactado", "estado", "vigencia", "fecha_registro", "observaciones", "fecha_cancelacion", "motivo_cancelacion"]
+    add_columns = ["socio", "plan", "entrenador", "fecha_inicio", "observaciones"]
+    edit_columns = ["socio", "plan", "entrenador", "fecha_inicio", "observaciones", "estado"]
+    # En contratos nuevos solo se ofrecen entrenadores activos. En la edición se
+    # muestran todos para conservar uno que se haya desactivado; el servicio
+    # impide cambiar a un entrenador inactivo.
+    add_form_query_rel_fields = {"entrenador": [["estado", FilterEqual, "activo"]]}
     # Flask-AppBuilder builds search fields from database columns; ``vigencia``
     # is a hybrid display property and is not searchable through its converter.
-    search_columns = ["socio", "plan", "estado", "fecha_inicio", "fecha_fin"]
-    label_columns = {"socio": "Socio", "plan": "Plan", "fecha_inicio": "Inicio", "fecha_fin": "Vencimiento", "precio_pactado": "Precio pactado", "estado": "Estado administrativo", "vigencia": "Vigencia", "fecha_registro": "Registrada", "observaciones": "Observaciones"}
+    search_columns = ["socio", "plan", "entrenador", "estado", "fecha_inicio", "fecha_fin"]
+    label_columns = {"socio": "Socio", "plan": "Plan", "entrenador": "Entrenador asignado", "fecha_inicio": "Inicio", "fecha_fin": "Vencimiento", "precio_pactado": "Precio pactado", "estado": "Estado administrativo", "vigencia": "Vigencia", "fecha_registro": "Registrada", "observaciones": "Observaciones"}
+    description_columns = {"entrenador": "Opcional. Entrenador que acompaña al socio durante este contrato."}
     validators_columns = {"fecha_inicio": [DataRequired(), validar_inicio, validar_reglas_contratacion], "observaciones": [Optional()]}
     add_form_extra_fields = {"fecha_inicio": DateField("Fecha de inicio", validators=[DataRequired(), validar_inicio, validar_reglas_contratacion])}
     edit_form_extra_fields = {"fecha_inicio": DateField("Fecha de inicio", validators=[DataRequired(), validar_inicio, validar_reglas_contratacion])}

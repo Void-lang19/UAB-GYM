@@ -7,6 +7,7 @@ from wtforms.validators import DataRequired, Email, Length, Optional, Validation
 from app import db
 from app.models import Entrenador
 from app.views.base import ESTADO_CHOICES, SoftDeactivateModelView
+from app.views.membresias import MembresiaModelView
 
 
 def validate_fecha_contratacion(_form: Form, field: DateField) -> None:
@@ -23,6 +24,8 @@ class EntrenadorModelView(SoftDeactivateModelView):
     edit_title = "Editar entrenador"
     show_title = "Información del entrenador"
     base_order = ("apellidos", "asc")
+    # En el detalle del entrenador se listan las membresías (socios) a su cargo.
+    related_views = [MembresiaModelView]
 
     list_columns = [
         "nombres",
