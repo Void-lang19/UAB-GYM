@@ -7,7 +7,7 @@ from sqlalchemy import func, inspect
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models import Asistencia, Membresia, Pago, Plan, Socio
+from app.models import Asistencia, Entrenador, Membresia, Pago, Plan, Socio
 from app.timeutils import ZONA_LA_PAZ
 
 METODOS_PAGO = ("Efectivo", "Transferencia bancaria", "QR", "Otro")
@@ -18,7 +18,27 @@ def hora_local() -> datetime:
     return datetime.now(ZONA_LA_PAZ).replace(tzinfo=None)
 
 
+def _entrenador_solicitado(membresia: Membresia) -> Entrenador | None:
+    """Entrenador elegido en el formulario (relación) o indicado por su clave."""
+    if inspect(membresia).attrs.entrenador.history.has_changes():
+        return membresia.entrenador
+    if membresia.entrenador_id is None:
+        return None
+    entrenador = db.session.get(Entrenador, membresia.entrenador_id)
+    if entrenador is None:
+        raise ValueError("El entrenador seleccionado no existe.")
+    return entrenador
+
+
 def preparar_membresia(membresia: Membresia, *, excluir_id: int | None = None) -> None:
+    entrenador_anterior = None
+    if excluir_id is not None:
+        # Valor guardado en la base antes de aplicar los cambios del formulario.
+        with db.session.no_autoflush:
+            entrenador_anterior = db.session.execute(
+                db.select(Membresia.entrenador_id).where(Membresia.id == excluir_id)
+            ).scalar_one_or_none()
+    entrenador = _entrenador_solicitado(membresia)
     existente = db.session.get(Membresia, excluir_id) if excluir_id is not None else None
     # En formularios de Flask-AppBuilder se puede asignar primero la relación
     # (membresia.socio / membresia.plan); SQLAlchemy sincroniza las FK al hacer
@@ -41,11 +61,16 @@ def preparar_membresia(membresia: Membresia, *, excluir_id: int | None = None) -
         raise ValueError("No se pueden contratar planes inactivos.")
     if not membresia.fecha_inicio:
         raise ValueError("La fecha de inicio es obligatoria.")
+    if entrenador is not None and entrenador.estado != "activo" and entrenador.id != entrenador_anterior:
+        # Se permite conservar un entrenador que se desactivó después, pero no
+        # asignar uno inactivo a un contrato nuevo o cambiarlo por uno inactivo.
+        raise ValueError("No se puede asignar un entrenador inactivo a la membresía.")
 
     # Deja las claves explícitas para que las validaciones y consultas siguientes
     # funcionen antes del flush del formulario.
     membresia.socio_id = socio.id
     membresia.plan_id = plan.id
+    membresia.entrenador_id = entrenador.id if entrenador is not None else None
     membresia.fecha_fin = membresia.fecha_inicio + timedelta(days=plan.duracion_dias - 1)
     historial_plan = inspect(membresia).attrs.plan_id.history.deleted
     plan_modificado = bool(historial_plan and historial_plan[0] != plan.id)
@@ -75,9 +100,12 @@ def cancelar_membresia(membresia: Membresia, motivo: str = "Cancelada por usuari
 
 def renovar_membresia(membresia: Membresia, fecha_inicio: date | None = None) -> Membresia:
     inicio = fecha_inicio or max(date.today(), membresia.fecha_fin + timedelta(days=1))
+    entrenador = membresia.entrenador
     nueva = Membresia(
         socio_id=membresia.socio_id,
         plan_id=membresia.plan_id,
+        # La renovación conserva al entrenador solo si sigue activo.
+        entrenador_id=entrenador.id if entrenador is not None and entrenador.estado == "activo" else None,
         fecha_inicio=inicio,
         observaciones=f"Renovación de membresía #{membresia.id}",
     )

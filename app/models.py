@@ -76,6 +76,10 @@ class Entrenador(db.Model):
         server_default=text("'activo'"),
     )
 
+    # Un entrenador acompaña a muchas membresías (1 : N). A través de la
+    # membresía queda vinculado con el socio, sus pagos y sus asistencias.
+    membresias = db.relationship("Membresia", back_populates="entrenador")
+
     def __repr__(self) -> str:
         return f"{self.nombres} {self.apellidos}"
 
@@ -118,12 +122,20 @@ class Membresia(db.Model):
         CheckConstraint("estado IN ('activa', 'cancelada')", name="ck_membresias_estado"),
         Index("ix_membresias_socio_periodo", "socio_id", "fecha_inicio", "fecha_fin"),
         Index("ix_membresias_plan", "plan_id"),
+        Index("ix_membresias_entrenador", "entrenador_id"),
         Index("ix_membresias_estado", "estado"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
     socio_id = db.Column(db.Integer, ForeignKey("socios.id", ondelete="RESTRICT"), nullable=False)
     plan_id = db.Column(db.Integer, ForeignKey("planes.id", ondelete="RESTRICT"), nullable=False)
+    # Entrenador asignado al socio durante el contrato (opcional: un socio puede
+    # entrenar por su cuenta). RESTRICT impide borrar entrenadores con historial.
+    entrenador_id = db.Column(
+        db.Integer,
+        ForeignKey("entrenadores.id", ondelete="RESTRICT", name="fk_membresias_entrenador"),
+        nullable=True,
+    )
     fecha_inicio = db.Column(db.Date, nullable=False)
     fecha_fin = db.Column(db.Date, nullable=False)
     precio_pactado = db.Column(Numeric(10, 2), nullable=False)
@@ -135,6 +147,7 @@ class Membresia(db.Model):
 
     socio = db.relationship("Socio", back_populates="membresias")
     plan = db.relationship("Plan", back_populates="membresias")
+    entrenador = db.relationship("Entrenador", back_populates="membresias")
     pagos = db.relationship("Pago", back_populates="membresia")
     asistencias = db.relationship("Asistencia", back_populates="membresia")
 

@@ -87,15 +87,22 @@ def _plan(nombre: str, dias: int, precio: Decimal, descripcion: str) -> tuple[Pl
     return actual, True
 
 
-def _membresia(socio: Socio, plan: Plan, inicio: date, estado: str, etiqueta: str) -> tuple[Membresia, bool]:
+def _membresia(
+    socio: Socio, plan: Plan, inicio: date, estado: str, etiqueta: str,
+    entrenador: Entrenador | None = None,
+) -> tuple[Membresia, bool]:
     observacion = etiqueta
     actual = db.session.execute(
         db.select(Membresia).where(Membresia.observaciones == observacion)
     ).scalar_one_or_none()
     if actual:
+        # Bases cargadas antes de la relación: solo completa el entrenador vacío.
+        if actual.entrenador_id is None and entrenador is not None:
+            actual.entrenador_id = entrenador.id
         return actual, False
     actual = Membresia(
         socio_id=socio.id, plan_id=plan.id, fecha_inicio=inicio,
+        entrenador_id=entrenador.id if entrenador is not None else None,
         fecha_fin=inicio + timedelta(days=plan.duracion_dias - 1),
         precio_pactado=plan.precio, estado=estado, observaciones=observacion,
     )
@@ -220,9 +227,9 @@ def cargar_datos_demo() -> dict[str, int]:
         creados["socios"] += nuevo
         camila, nuevo = _socio("7612938", "Camila Fernanda", "Vargas", date(2003, 1, 26), "camila.vargas@example.com")
         creados["socios"] += nuevo
-        _, nuevo = _entrenador("7142086", "Marcos", "Salvatierra", "Entrenamiento funcional", "marcos.salvatierra@example.com")
+        marcos, nuevo = _entrenador("7142086", "Marcos", "Salvatierra", "Entrenamiento funcional", "marcos.salvatierra@example.com")
         creados["entrenadores"] += nuevo
-        _, nuevo = _entrenador("6983742", "Paola", "Ribera", "Acondicionamiento físico", "paola.ribera@example.com")
+        paola, nuevo = _entrenador("6983742", "Paola", "Ribera", "Acondicionamiento físico", "paola.ribera@example.com")
         creados["entrenadores"] += nuevo
 
         mensual, nuevo = _plan("Mensual 30 días", 30, Decimal("150.00"), "Plan de acceso por 30 días")
@@ -232,11 +239,11 @@ def cargar_datos_demo() -> dict[str, int]:
         _, nuevo = _plan("Semanal 7 días", 7, Decimal("50.00"), "Plan de acceso por 7 días")
         creados["planes"] += nuevo
 
-        membresia_ana, nuevo = _membresia(ana, mensual, hoy - timedelta(days=12), "activa", "Membresía mensual de Ana Lucía Rojas")
+        membresia_ana, nuevo = _membresia(ana, mensual, hoy - timedelta(days=12), "activa", "Membresía mensual de Ana Lucía Rojas", marcos)
         creados["membresias"] += nuevo
-        membresia_bruno, nuevo = _membresia(bruno, trimestral, hoy - timedelta(days=35), "activa", "Membresía trimestral de Bruno Andrés Mendoza")
+        membresia_bruno, nuevo = _membresia(bruno, trimestral, hoy - timedelta(days=35), "activa", "Membresía trimestral de Bruno Andrés Mendoza", paola)
         creados["membresias"] += nuevo
-        membresia_camila, nuevo = _membresia(camila, mensual, hoy - timedelta(days=75), "cancelada", "Membresía finalizada de Camila Fernanda Vargas")
+        membresia_camila, nuevo = _membresia(camila, mensual, hoy - timedelta(days=75), "cancelada", "Membresía finalizada de Camila Fernanda Vargas", marcos)
         creados["membresias"] += nuevo
 
         creados["pagos"] += _pago(membresia_ana, "2026-1041", Decimal("100.00"), "Efectivo")
