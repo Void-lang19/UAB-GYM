@@ -102,7 +102,7 @@ Con MySQL iniciado y `.env` configurado, crea las tablas de los módulos inicial
 flask --app app:create_app init-db
 ```
 
-El comando crea las tablas de socios, entrenadores, planes, membresías, pagos y asistencias si todavía no existen; no elimina ni reinicia tablas. Flask-AppBuilder también administra sus tablas internas de seguridad. Los reportes consultan estas tablas y no necesitan tablas adicionales.
+El comando crea las tablas de socios, entrenadores, planes, membresías, pagos y asistencias si todavía no existen; no elimina ni reinicia tablas. Si la base se creó con una versión anterior, también agrega a `membresias` la columna `entrenador_id` con su clave foránea hacia `entrenadores` (ver **Base de datos**); los datos existentes se conservan. Flask-AppBuilder también administra sus tablas internas de seguridad. Los reportes consultan estas tablas y no necesitan tablas adicionales.
 
 Para cargar registros ficticios de prueba en cada módulo:
 
@@ -170,9 +170,9 @@ El comando crea `Recepcionista` y `Entrenador` si no existen y solo sincroniza s
 |---|---|---|---|
 | ADMINISTRADOR (`Admin`) | Acceso administrativo completo; el borrado físico sigue deshabilitado | Acceso administrativo completo | Acceso administrativo completo |
 | Recepcionista | Listar, consultar, crear, editar y desactivar; sin borrado físico | Listar y consultar | Listar y consultar |
-| Entrenador | Sin acceso hasta que exista un filtro verificable por asignación | Sin acceso hasta que exista el vínculo con su perfil | Listar y consultar |
+| Entrenador | Sin acceso | Sin acceso | Listar y consultar |
 
-El esquema actual aún no relaciona usuarios con entrenadores ni entrenadores con socios. Por ello, no se concede al rol `Entrenador` acceso a listados que expondrían registros ajenos. Sus vistas de socios, asistencias y reportes deben habilitarse al integrar una relación verificable de asignación. Los permisos de membresías, pagos, asistencias y reportes se detallan en las secciones correspondientes; la IA queda fuera de esta etapa.
+Los entrenadores se relacionan con los socios a través de la membresía (`membresias.entrenador_id`). Como los usuarios del sistema todavía no se vinculan con un registro de entrenador, el rol `Entrenador` no recibe acceso a listados que expondrían socios ajenos. Los permisos de membresías, pagos, asistencias y reportes se detallan en las secciones correspondientes; la IA queda fuera de esta etapa.
 
 Las pruebas de autorización usan una base SQLite temporal y verifican acceso por URL directa, la conservación de permisos de `Admin`, el alcance limitado de cada rol y el cambio de rol al cerrar sesión.
 
@@ -192,6 +192,7 @@ UAB-GYM/
 │   ├── __init__.py       # Fábrica Flask-AppBuilder y comandos de aplicación
 │   ├── security.py       # Permisos de los roles Recepcionista y Entrenador
 │   ├── models.py         # Entidades del gimnasio y relaciones
+│   ├── migraciones.py    # Actualización de bases anteriores (entrenador_id)
 │   ├── services.py       # Reglas de membresías, pagos y asistencias
 │   ├── services_reportes.py # Consultas y agregaciones de reportes
 │   ├── reportes_filtros.py  # Validación de filtros
@@ -229,7 +230,7 @@ UAB-GYM/
 └── requirements.txt
 ```
 
-Los planes guardan su duración como cantidad de días (`duracion_dias`). Los estados aceptados por la base son `activo` e `inactivo`. En esta rama están disponibles los CRUD de socios, entrenadores, planes, membresías, pagos y asistencias, junto con los tres reportes administrativos descritos abajo. El rol Entrenador solo puede consultar planes hasta que exista una relación verificable de asignación; no tiene acceso a información personal, asistencias ni reportes.
+Los planes guardan su duración como cantidad de días (`duracion_dias`). Los estados aceptados por la base son `activo` e `inactivo`. En esta rama están disponibles los CRUD de socios, entrenadores, planes, membresías, pagos y asistencias, junto con los tres reportes administrativos descritos abajo. El rol Entrenador solo puede consultar planes; no tiene acceso a información personal, asistencias ni reportes.
 
 ## Flujo de trabajo Git
 
@@ -261,13 +262,24 @@ Después crea un Pull Request hacia `develop` y espera la revisión antes de int
 
 Los módulos administrativos nuevos están disponibles bajo la categoría **Gimnasio**:
 
-- **Membresías**: vincula un socio activo con un plan activo. El vencimiento se calcula de forma inclusiva según la duración del plan, se conserva el precio pactado y se rechazan períodos superpuestos. La cancelación y renovación conservan el historial.
+- **Membresías**: vincula un socio activo con un plan activo y, opcionalmente, con un entrenador activo que lo acompaña durante el contrato. Un entrenador que se desactiva después se conserva en sus membresías, pero no puede asignarse a contratos nuevos; la renovación mantiene al entrenador solo si sigue activo. Las fichas de cada socio y de cada entrenador muestran sus membresías relacionadas. El vencimiento se calcula de forma inclusiva según la duración del plan, se conserva el precio pactado y se rechazan períodos superpuestos. La cancelación y renovación conservan el historial.
 - **Pagos**: registra pagos parciales con Efectivo, Transferencia bancaria, QR u Otro. El saldo se deriva de los pagos válidos y los pagos anulados se conservan junto con fecha y motivo de anulación.
 - **Asistencias**: valida socio y membresía vigentes para registrar entradas, previene entradas abiertas duplicadas y permite registrar la salida posteriormente.
 
 ## Base de datos
 
-El comando existente `flask init-db` crea las tablas nuevas `membresias`, `pagos` y `asistencias` cuando no existen. `db.create_all()` no actualiza tablas ya existentes; estas adiciones no requieren cambiar las tablas previas. Ejecuta los comandos de la aplicación con la misma configuración de entorno que el resto del proyecto:
+Las seis tablas del dominio están conectadas mediante claves foráneas, todas con `ON DELETE RESTRICT`:
+
+| Tabla | Clave foránea | Relación |
+|---|---|---|
+| `membresias` | `socio_id` → `socios.id` | Un socio tiene muchas membresías (1 : N) |
+| `membresias` | `plan_id` → `planes.id` | Un plan se usa en muchas membresías (1 : N) |
+| `membresias` | `entrenador_id` → `entrenadores.id` (opcional) | Un entrenador acompaña muchas membresías (1 : N) |
+| `pagos` | `membresia_id` → `membresias.id` | Una membresía acumula muchos pagos (1 : N) |
+| `asistencias` | `socio_id` → `socios.id` | Un socio registra muchas asistencias (1 : N) |
+| `asistencias` | `membresia_id` → `membresias.id` | Una membresía acumula muchas asistencias (1 : N) |
+
+El comando `flask init-db` crea las tablas que faltan. Como `db.create_all()` no agrega columnas a tablas existentes, el mismo comando ejecuta `app/migraciones.py`, que añade `membresias.entrenador_id`, su índice y la clave foránea `fk_membresias_entrenador` si la base se creó antes de esa relación. Es seguro ejecutarlo varias veces. Ejecuta los comandos de la aplicación con la misma configuración de entorno que el resto del proyecto:
 
 ```powershell
 flask --app app:create_app init-db
@@ -308,9 +320,9 @@ Muestra total de contratos, vigentes, vencidos, programados, cancelados y próxi
 
 La clasificación reutiliza `Membresia.vigencia_en(fecha)` y su equivalente SQL `expresion_vigencia(fecha)`. La propiedad `vigencia` del CRUD delega en estos métodos conservando su comportamiento actual. No se almacenan estados temporales adicionales. La cancelación se interpreta según el estado administrativo actual, incluso al elegir una fecha de referencia pasada; el reporte no reconstruye versiones históricas de un contrato.
 
-Filtros: nombre de socio (`socio`), ID de socio (`socio_id`), plan (`plan_id`), estado, fecha de referencia (`fecha_referencia`), inicio del contrato (`inicio_desde`/`inicio_hasta`) y vencimiento (`vencimiento_desde`/`vencimiento_hasta`). Los dos intervalos son independientes y ambos incluyen sus extremos. La ventana `dias_por_vencer` admite 0–365 días, con 7 por defecto; puede cambiarse por consulta o mediante la clave Flask `REPORTES_DIAS_POR_VENCER` antes de usar la vista.
+Filtros: nombre de socio (`socio`), ID de socio (`socio_id`), plan (`plan_id`), entrenador (`entrenador_id`), estado, fecha de referencia (`fecha_referencia`), inicio del contrato (`inicio_desde`/`inicio_hasta`) y vencimiento (`vencimiento_desde`/`vencimiento_hasta`). Los dos intervalos son independientes y ambos incluyen sus extremos. La ventana `dias_por_vencer` admite 0–365 días, con 7 por defecto; puede cambiarse por consulta o mediante la clave Flask `REPORTES_DIAS_POR_VENCER` antes de usar la vista.
 
-El detalle contiene ID, nombre del socio, plan, inicio, vencimiento, precio pactado, estado y días restantes. El documento de identidad se excluye de pantallas y archivos porque no existe un permiso específico para divulgarlo en estos reportes; tampoco se consultan correo, teléfono ni dirección.
+El detalle contiene ID, nombre del socio, plan, entrenador asignado, inicio, vencimiento, precio pactado, estado y días restantes. El documento de identidad se excluye de pantallas y archivos porque no existe un permiso específico para divulgarlo en estos reportes; tampoco se consultan correo, teléfono ni dirección.
 
 ### Ingresos y pagos
 
