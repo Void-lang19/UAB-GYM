@@ -3,7 +3,6 @@
 import csv
 from datetime import date, datetime, time
 from decimal import Decimal
-from io import TextIOWrapper
 from tempfile import SpooledTemporaryFile
 
 
@@ -32,20 +31,31 @@ def celda_segura(valor):
     return texto
 
 
+class _SalidaUtf8:
+    """Adaptador mínimo para csv.writer: codifica cada texto en UTF-8.
+
+    Evita TextIOWrapper sobre SpooledTemporaryFile, que falla en Python 3.10.
+    """
+
+    def __init__(self, destino):
+        self.destino = destino
+
+    def write(self, texto):
+        return self.destino.write(texto.encode("utf-8"))
+
+
 def crear_archivo_csv(columnas, filas):
     # Se vuelca a disco temporal si supera 1 MiB. Finaliza antes de enviar HTTP
     # para devolver un error seguro en lugar de una descarga exitosa incompleta.
     archivo = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
-    texto = TextIOWrapper(archivo, encoding="utf-8-sig", newline="")
     try:
-        escritor = csv.writer(texto, delimiter=";", lineterminator="\r\n")
+        archivo.write("\ufeff".encode("utf-8"))  # BOM para que Excel reconozca UTF-8
+        escritor = csv.writer(_SalidaUtf8(archivo), delimiter=";", lineterminator="\r\n")
         escritor.writerow([titulo for _, titulo in columnas])
         for fila in filas:
             escritor.writerow([celda_segura(fila[clave]) for clave, _ in columnas])
-        texto.flush()
     except BaseException:
-        texto.close()
+        archivo.close()
         raise
-    texto.detach()
     archivo.seek(0)
     return archivo

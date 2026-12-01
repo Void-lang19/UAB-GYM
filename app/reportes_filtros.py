@@ -5,7 +5,7 @@ from datetime import date, datetime
 import re
 
 from app import db
-from app.models import Membresia, Plan, Socio
+from app.models import Entrenador, Membresia, Plan, Socio
 from app.services import METODOS_PAGO
 from app.timeutils import ZONA_LA_PAZ
 
@@ -24,6 +24,7 @@ class FiltrosReporte:
     socio: str = ""
     socio_id: int | None = None
     plan_id: int | None = None
+    entrenador_id: int | None = None
     membresia_id: int | None = None
     estado: str = ""
     metodo_pago: str = ""
@@ -45,7 +46,7 @@ class FiltrosReporte:
 COMUNES = {"socio", "socio_id", "estado", "pagina", "por_pagina"}
 PARAMETROS = {
     "membresias": COMUNES | {
-        "plan_id", "inicio_desde", "inicio_hasta", "vencimiento_desde",
+        "plan_id", "entrenador_id", "inicio_desde", "inicio_hasta", "vencimiento_desde",
         "vencimiento_hasta", "fecha_referencia", "dias_por_vencer",
     },
     "pagos": COMUNES | {
@@ -109,7 +110,7 @@ def validar_filtros(tipo, parametros, *, dias_predeterminados=7):
             raise FiltroInvalido(f"{clave}: selecciona una opción permitida.")
         datos[clave] = valor
 
-    for clave, modelo in (("socio_id", Socio), ("plan_id", Plan), ("membresia_id", Membresia)):
+    for clave, modelo in (("socio_id", Socio), ("plan_id", Plan), ("entrenador_id", Entrenador), ("membresia_id", Membresia)):
         if valores.get(clave):
             identificador = _entero(valores[clave], clave)
             with db.session.no_autoflush:

@@ -9,7 +9,7 @@ from flask_login import login_required
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import db
-from app.models import Plan
+from app.models import Entrenador, Plan
 from app.reportes_csv import crear_archivo_csv, formatear_valor
 from app.reportes_filtros import (
     ESTADOS_ASISTENCIA, ESTADOS_MEMBRESIA, ESTADOS_PAGO,
@@ -39,11 +39,14 @@ INDICADORES = {
 }
 
 
-def _campos(tipo, planes):
+def _campos(tipo, planes, entrenadores=()):
     campos = [("socio", "Buscar socio por nombre", "text", ()),
               ("socio_id", "ID de socio (opcional)", "number", ())]
     if tipo in ("membresias", "pagos"):
         campos.append(("plan_id", "Plan", "select", [(str(p.id), p.nombre) for p in planes]))
+    if tipo == "membresias":
+        campos.append(("entrenador_id", "Entrenador", "select",
+                       [(str(e.id), f"{e.nombres} {e.apellidos}") for e in entrenadores]))
     if tipo == "asistencias":
         campos.append(("membresia_id", "ID de membresía (opcional)", "number", ()))
     estados = {"membresias": ESTADOS_MEMBRESIA, "pagos": ESTADOS_PAGO, "asistencias": ESTADOS_ASISTENCIA}
@@ -101,6 +104,12 @@ class ReporteBaseView(BaseView):
                     planes = db.session.execute(
                         db.select(Plan.id, Plan.nombre).order_by(Plan.nombre)
                     ).all()
+                entrenadores = []
+                if self.tipo == "membresias":
+                    entrenadores = db.session.execute(
+                        db.select(Entrenador.id, Entrenador.nombres, Entrenador.apellidos)
+                        .order_by(Entrenador.apellidos, Entrenador.nombres)
+                    ).all()
         except FiltroInvalido as exc:
             return self._error(str(exc), 400)
         except SQLAlchemyError:
@@ -118,7 +127,7 @@ class ReporteBaseView(BaseView):
         parametros_csv = {k: v for k, v in valores.items() if not k.startswith("pagina") and k != "por_pagina"}
         return self._respuesta(self.render_template(
             f"reportes/{self.tipo}.html", titulo=TITULOS[self.tipo],
-            filtros=filtros, valores=valores, campos=_campos(self.tipo, planes),
+            filtros=filtros, valores=valores, campos=_campos(self.tipo, planes, entrenadores),
             columnas=COLUMNAS[self.tipo], etiquetas=INDICADORES[self.tipo],
             formatear=formatear_valor, enlace_pagina=enlace_pagina,
             url_limpiar=url_for(f"{self.endpoint}.index"),

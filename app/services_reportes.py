@@ -7,14 +7,14 @@ from decimal import Decimal
 from sqlalchemy import and_, case, distinct, func
 
 from app import db
-from app.models import Asistencia, Membresia, Pago, Plan, Socio
+from app.models import Asistencia, Entrenador, Membresia, Pago, Plan, Socio
 from app.services import METODOS_PAGO
 from app.timeutils import ZONA_LA_PAZ
 
 CENTAVOS = Decimal("0.01")
 COLUMNAS = {
     "membresias": (
-        ("id", "ID"), ("socio", "Socio"), ("plan", "Plan"),
+        ("id", "ID"), ("socio", "Socio"), ("plan", "Plan"), ("entrenador", "Entrenador"),
         ("fecha_inicio", "Fecha de inicio"), ("fecha_fin", "Fecha de vencimiento"),
         ("precio_pactado", "Precio pactado"), ("estado", "Estado"),
         ("dias_restantes", "Días restantes"),
@@ -51,6 +51,10 @@ def dinero(valor):
 
 def _nombre_socio():
     return Socio.nombres + " " + Socio.apellidos
+
+
+def _nombre_entrenador():
+    return Entrenador.nombres + " " + Entrenador.apellidos
 
 
 def _filtro_socio(filtros):
@@ -95,11 +99,14 @@ def consulta_detalle(filtros):
         estado = Membresia.expresion_vigencia(filtros.fecha_referencia)
         consulta = db.select(
             Membresia.id, _nombre_socio().label("socio"), Plan.nombre.label("plan"),
+            _nombre_entrenador().label("entrenador"),
             Membresia.fecha_inicio, Membresia.fecha_fin, Membresia.precio_pactado,
             estado.label("estado"),
-        ).select_from(Membresia).join(Membresia.socio).join(Membresia.plan)
+        ).select_from(Membresia).join(Membresia.socio).join(Membresia.plan).outerjoin(Membresia.entrenador)
         if filtros.plan_id:
             condiciones.append(Membresia.plan_id == filtros.plan_id)
+        if filtros.entrenador_id:
+            condiciones.append(Membresia.entrenador_id == filtros.entrenador_id)
         if filtros.estado:
             condiciones.append(estado == filtros.estado)
         condiciones += _periodo_fecha(Membresia.fecha_inicio, filtros.inicio_desde, filtros.inicio_hasta)
